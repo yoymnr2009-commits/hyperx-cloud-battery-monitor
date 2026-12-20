@@ -14,13 +14,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Unzip project (finds the right ZIP automatically)
         shell: bash
         run: |
           set -euo pipefail
-          test -f FastPairWidgetPro.zip
+          ls -la
+          CHOSEN=""
+          shopt -s nullglob
+          for z in *.zip; do
+            if unzip -p "$z" '*activity_main.xml' 2>/dev/null | grep -q 'et_github_repo'; then
+              CHOSEN="$z"
+            fi
+          done
+          if [[ -z "$CHOSEN" ]]; then
+            for z in *.zip; do
+              if unzip -l "$z" | grep -q 'settings.gradle.kts'; then CHOSEN="$z"; fi
+            done
+          fi
+          if [[ -z "$CHOSEN" ]]; then
+            echo "::error::לא נמצא קובץ ZIP של הפרויקט בשורש המאגר"
+            exit 1
+          fi
+          echo "Using ZIP: $CHOSEN"
           mkdir project
-          unzip -q FastPairWidgetPro.zip -d project
+          unzip -q "$CHOSEN" -d project
+          ROOT="$(dirname "$(find project -name settings.gradle.kts | head -n 1)")"
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -42,11 +61,14 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        working-directory: project
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: |
+          cd "$PROJECT_ROOT"
+          gradle --no-daemon --stacktrace assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/out/"
 
       - uses: actions/upload-artifact@v4
         with:
           name: FastPairWidget-Pro-debug
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          path: out/app-debug.apk
           if-no-files-found: error
