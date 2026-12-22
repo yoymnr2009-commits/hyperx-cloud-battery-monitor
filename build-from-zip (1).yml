@@ -1,0 +1,74 @@
+name: Build APK from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project (finds the right ZIP automatically)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la
+          CHOSEN=""
+          shopt -s nullglob
+          for z in *.zip; do
+            if unzip -p "$z" '*activity_main.xml' 2>/dev/null | grep -q 'features_container'; then
+              CHOSEN="$z"
+            fi
+          done
+          if [[ -z "$CHOSEN" ]]; then
+            for z in *.zip; do
+              if unzip -l "$z" | grep -q 'settings.gradle.kts'; then CHOSEN="$z"; fi
+            done
+          fi
+          if [[ -z "$CHOSEN" ]]; then
+            echo "::error::לא נמצא קובץ ZIP של הפרויקט בשורש המאגר"
+            exit 1
+          fi
+          echo "Using ZIP: $CHOSEN"
+          mkdir project
+          unzip -q "$CHOSEN" -d project
+          ROOT="$(dirname "$(find project -name settings.gradle.kts | head -n 1)")"
+          echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK (permanent signing key)
+        run: |
+          cd "$PROJECT_ROOT"
+          gradle --no-daemon --stacktrace assembleRelease
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/FastPairWidget-Pro.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FastPairWidget-Pro
+          path: out/FastPairWidget-Pro.apk
+          if-no-files-found: error
