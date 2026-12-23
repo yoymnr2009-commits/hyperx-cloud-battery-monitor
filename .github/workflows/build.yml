@@ -22,7 +22,7 @@ jobs:
           CHOSEN=""
           shopt -s nullglob
           for z in *.zip; do
-            if unzip -p "$z" '*activity_main.xml' 2>/dev/null | grep -q 'features_container'; then
+            if unzip -p "$z" '*activity_main.xml' 2>/dev/null | grep -q 'sw_smart_mode'; then
               CHOSEN="$z"
             fi
           done
